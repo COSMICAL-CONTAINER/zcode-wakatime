@@ -2,7 +2,17 @@
 
 [WakaTime](https://wakatime.com) 是最受程序员欢迎的编程时长统计服务：在编辑器里装一个插件，它就自动统计你每天写代码的时间、语言、项目分布，生成日报、周报和年度总结。它官方支持 30+ 编辑器和 IDE——VSCode、JetBrains 全家桶、Neovim、Visual Studio……
 
-但支持列表里**没有 ZCode**（Z.ai 的 GLM 氛围编程工具）。你在 ZCode 里干活的时间，WakaTime 完全统计不到——AI 分析页虽然能看到 GLM 的 token 消耗，但那是另一条日志解析管道，不计时长。**本项目就是为补上这块空白而来的**：用 ZCode 钩子实现 WakaTime 插件，每次提交提示词、每次工具调用后自动发心跳，使用时长按工作目录归属项目，与 VSCode 插件并存不冲突。单文件、零第三方依赖（仅 Python 标准库）、Windows/Linux/macOS 通用。
+但支持列表里**没有 ZCode**（Z.ai 的 GLM 氛围编程工具）。你在 ZCode 里干活的时间，WakaTime 完全统计不到——AI 分析页虽然能看到 GLM 的 token 消耗，但那是另一条日志解析管道，不计时长。**本项目就是为补上这块空白而来的**：用 ZCode 钩子实现 WakaTime 插件，每次提交提示词、每次工具调用后自动发心跳，使用时长按工作目录归属项目（⚠ 2026-12 起 wakatime-cli 已能原生统计 ZCode 时长，与本插件并存会双计时，安装前先看下一节说明）。单文件、零第三方依赖（仅 Python 标准库）、Windows/Linux/macOS 通用。
+
+## ⚠️ 安装前必读（2026-12 更新）：先确认你真的需要它
+
+较新版本的 wakatime-cli（≥ v2.26.2）已内置 **ZCode 会话解析器**：它读取 ZCode 的本地数据库 `~/.zcode/cli/db/db.sqlite`，把 ZCode 的使用时长（含文件粒度、语言识别、AI 增删行）直接上报 WakaTime，编辑器归因为 **ZCode**。任何一次 wakatime-cli 调用都会顺带触发它——装了 WakaTime 插件的 VS Code、Claude Code 等都算触发源。
+
+因此：
+
+- **如果你本机已有任何其他 wakatime-cli 触发源（如 VS Code 的 WakaTime 插件），不要再装本插件**——同一段使用会被两边各记一遍（本插件归因为 `Zcode`），而 WakaTime 无法合并编辑器条目，看板会永久出现两个条目、总时长虚高；
+- 本插件适用于：本机**没有**任何其他 wakatime-cli 触发源，或你明确想完全掌控心跳管道（只要项目粒度、不想上报文件级信息）的场景；
+- 已经两者并存、想停掉本插件的：删除 `~/.zcode/cli/config.json` 里 hooks.events 的 UserPromptSubmit / PostToolUse 中指向 `zcode_wakatime_hook.py` 的钩子块，重启会话即可；历史数据里的两个条目无法合并，但停用后不再增长。
 
 ## 一键安装（推荐：直接丢给 ZCode 里的 GLM）
 
