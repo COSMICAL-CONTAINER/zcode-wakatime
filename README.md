@@ -2,43 +2,50 @@
 
 [WakaTime](https://wakatime.com) 是最受程序员欢迎的编程时长统计服务：在编辑器里装一个插件，它就自动统计你每天写代码的时间、语言、项目分布，生成日报、周报和年度总结。它官方支持 30+ 编辑器和 IDE——VSCode、JetBrains 全家桶、Neovim、Visual Studio……
 
-但支持列表里**没有 ZCode**（Z.ai 的 GLM 氛围编程工具）。你在 ZCode 里干活的时间，WakaTime 完全统计不到——AI 分析页虽然能看到 GLM 的 token 消耗，但那是另一条日志解析管道，不计时长。**本项目就是为补上这块空白而来的**：用 ZCode 钩子实现 WakaTime 插件，每次提交提示词、每次工具调用后自动发心跳，使用时长按工作目录归属项目（⚠ 2026-12 起 wakatime-cli 已能原生统计 ZCode 时长，与本插件并存会双计时，安装前先看下一节说明）。单文件、零第三方依赖（仅 Python 标准库）、Windows/Linux/macOS 通用。
+本项目是 ZCode 的备用计时方案：通过 ZCode hook 在提交提示词、工具调用后发送 WakaTime 心跳，使用时长按工作目录归属项目。单文件、零第三方依赖（仅 Python 标准库），支持 Windows、Linux 和 macOS。已使用 WakaTime 原生 ZCode 统计的用户不需要此 hook。
 
-## ⚠️ 安装前必读（2026-12 更新）：先确认你真的需要它
+## ⚠️ 安装前必读：原生统计与 hook 二选一
 
-较新版本的 wakatime-cli（≥ v2.26.2）已内置 **ZCode 会话解析器**：它读取 ZCode 的本地数据库 `~/.zcode/cli/db/db.sqlite`，把 ZCode 的使用时长（含文件粒度、语言识别、AI 增删行）直接上报 WakaTime，编辑器归因为 **ZCode**。任何一次 wakatime-cli 调用都会顺带触发它——装了 WakaTime 插件的 VS Code、Claude Code 等都算触发源。
+WakaTime CLI 自 [v2.24.0](https://github.com/wakatime/wakatime-cli/releases/tag/v2.24.0)（2026-08-07）起内置 ZCode 会话解析器，默认会尝试原生解析：每次 `wakatime-cli` 心跳调用都会顺带读取 `~/.zcode/cli/db/db.sqlite`，本插件自己的调用也算。原生解析与本项目的 hook 是两条独立路径，可能上报同一段 ZCode 活动。
 
-因此：
+- **原生统计已启用，或无法确认是否启用：不要安装 hook。** 看板暂时没有 ZCode 数据，不能证明原生统计已关闭。也不要只凭没装 VS Code 插件就判断原生统计没开：本 hook 也会调用 WakaTime CLI。
+- 只有确认 **hook 实际调用的 CLI，以及本机其他会运行的 CLI，都不会原生上报 ZCode**，才继续安装。需要准备 Python、脚本能找到的 `wakatime-cli` 和可用的 WakaTime API Key。不要为了满足前置条件先装 VS Code 的 WakaTime 插件。
+- 已经同时使用两种方式、想保留原生统计：只移除 `~/.zcode/cli/config.json` 的 `hooks.events.UserPromptSubmit` 和 `hooks.events.PostToolUse` 中指向 `zcode_wakatime_hook.py` 的条目，保留其他 hook，重启会话。若通过插件注册了同一 hook，也要停用该注册。此操作不会修改历史记录。
 
-- **如果你本机已有任何其他 wakatime-cli 触发源（如 VS Code 的 WakaTime 插件），不要再装本插件**——同一段使用会被两边各记一遍（本插件归因为 `Zcode`），而 WakaTime 无法合并编辑器条目，看板会永久出现两个条目、总时长虚高；
-- 本插件适用于：本机**没有**任何其他 wakatime-cli 触发源，或你明确想完全掌控心跳管道（只要项目粒度、不想上报文件级信息）的场景；
-- 已经两者并存、想停掉本插件的：删除 `~/.zcode/cli/config.json` 里 hooks.events 的 UserPromptSubmit / PostToolUse 中指向 `zcode_wakatime_hook.py` 的钩子块，重启会话即可；历史数据里的两个条目无法合并，但停用后不再增长。
-
-## 一键安装（推荐：直接丢给 ZCode 里的 GLM）
-
-把下面整段话复制发给 ZCode 会话，GLM 会自动完成全部安装：
+## 一键安装（复制给 ZCode 里的 GLM）
 
 ```text
-请帮我安装 zcode-wakatime 插件（让 WakaTime 统计你的使用时长），仓库：
+请按下面的检查结果决定是否安装 zcode-wakatime：
 https://github.com/COSMICAL-CONTAINER/zcode-wakatime
 
-步骤：
-1. 下载仓库里的 zcode_wakatime_hook.py 到固定目录（如 ~/.zcode/zcode-wakatime/）
-2. 编辑 ~/.zcode/cli/config.json，在 hooks.events 的 UserPromptSubmit 和 PostToolUse
-   两个数组里各追加一个钩子块（保留已有钩子，不要删改别的）：
+1. 先只读检查 hook 会用到的 wakatime-cli，以及本机其他 WakaTime CLI 的版本和配置。
+   判据：版本不低于 v2.24.0 即视为默认会原生解析，按原生统计已启用处理。
+   只有确认这些 CLI 都不会原生上报 ZCode，且 Python、CLI、API Key 均已就绪，才继续。
+   原生统计已启用、无法确认状态或缺少依赖时，说明原因并停止：
+   不下载脚本、不改配置、不安装编辑器插件、不输出 API Key。
+2. 分别检查 UserPromptSubmit 和 PostToolUse 在用户配置 ~/.zcode/cli/config.json、
+   工作区配置和已启用插件中的注册情况。可在「设置 → Hooks」核对来源和状态。
+   工作区配置可能位于 <project>/.zcode/config.json 或 <project>/zcode.json。
+   同一事件已有指向 zcode_wakatime_hook.py 的 hook 就跳过该事件。按实际脚本判断，
+   忽略 Python 命令和路径写法的差异。其他用途的 hook 不影响判断。
+   若该脚本仅在工作区生效、只匹配部分工具、被禁用、待审核、脚本缺失或同一事件有多份，
+   列出来源和状态后停止整个安装，不自动启用、提权、清理或扩大作用域。
+   用户级安装会影响其他工作区。若只能核查当前工作区，无法确认其他受影响工作区
+   是否已注册同一脚本，先停止并请用户决定。若 hooks.enabled 显式为 false，
+   报告后停止，不修改总开关。两个事件均检查完并确认可以继续后，再执行下一步。
+3. 两个事件都已配置则不做改动；否则只为缺少的事件添加以下钩子块。优先复用已有脚本；没有才下载到固定目录
+   （如 ~/.zcode/zcode-wakatime/），并使用脚本的绝对路径：
    {"hooks":[{"type":"process","command":"python",
      "args":["<脚本绝对路径>"],"timeoutMs":5000,"statusMessage":"WakaTime 心跳"}]}
-3. 确认 hooks.enabled 为 true，改完校验 JSON 合法
-4. 完成后提醒我重启 ZCode 会话生效
+4. 保留其他配置；如需新建 hooks 配置，设置 hooks.enabled 为 true。
+   若已有配置但不确定 hook 是否启用，先报告，不自行改总开关。校验 JSON 后再写入，并提醒我重启会话。
 ```
 
-> **Windows 提示**：如果安装后每次触发钩子会闪黑色命令行框，把钩子里的 `"command": "python"` 换成 `"command": "pythonw"`（或 pythonw.exe 的完整路径）即可——pythonw 是无控制台版本，效果完全相同。
-
-> 前置：本机装过任意 WakaTime 编辑器插件（`~/.wakatime/` 下有 wakatime-cli、`~/.wakatime.cfg` 里有 key）。没装过的话先在 VSCode 里装个 WakaTime 插件并登录一次。
+> **Windows 提示**：如果每次触发 hook 都会闪黑框，可把该 hook 的 `python` 换成 `pythonw`（或 `pythonw.exe` 的完整路径）。
 
 ## 方式二：手动安装
 
-见上一节"一键安装"里的步骤 2-3，用编辑器改 `~/.zcode/cli/config.json` 即可；或把 README 直接丢给任何 AI 编码工具照做。
+按上面相同的步骤检查原生统计与依赖，只补缺少事件的 hook。修改后校验 JSON，再重启 ZCode 会话。
 
 ## 工作原理
 
